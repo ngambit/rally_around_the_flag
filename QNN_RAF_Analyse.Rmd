@@ -1,0 +1,956 @@
+---
+title: "Project Rally-around-the-flag"
+author: "QN Nguyen"
+date: "`r Sys.Date()`"
+output: 
+  html_document:
+    theme: cosmo
+    highlight: tango
+    toc: true
+    toc_depth: 5
+    toc_float: true
+---
+
+
+
+
+
+# Setting
+```{r setup, include = F}
+knitr::opts_chunk$set(fig.width=12, 
+                      fig.height=10, 
+                      fig.path='Figs/',
+                      fig.align = "center",
+                      echo=T, 
+                      warning=F, 
+                      message=F,
+                      error=F,
+                      eval=T,
+                      include=T)
+
+```
+
+
+
+```{r remedy02}
+pacman::p_load(haven, tidyverse, dplyr, texreg, kableExtra,tinytex, knitr, carData, car, psych, lm.beta, stargazer, rmarkdown, jtools, sjmisc, devtools, sjPlot, labelled, broom, ltm, cowplot)
+```
+
+## Note
+This document was created in my role as supervisor to a Bachelor student's thesis.
+
+<br>
+
+
+# Data Prep
+
+<br>
+
+## Importieren
+
+<br>
+
+**Rohdaten**
+```{r Daten importieren}
+raf <- read.csv("daten_bereinigt_lena_2.csv", sep = ";")
+vblnames.raf <- names(raf)
+View(raf)
+```
+
+
+**Fertiger Datensatz**
+```{r remedy03}
+# raf.ss.skala <- load(file = "raf_lena.Rdata")
+```
+
+<br>
+
+## Cleaning
+```{r Cleaning}
+## Subset erstellen
+raf.ss <- raf %>% 
+  # Variablen auswählen
+  dplyr::select(v_1, v_2, v_3, v_4, v_6, v_7, v_8, v_32, v_10, v_12, v_17, v_22, v_27, v_37) %>% 
+  # Variablennamen zuweisen
+  rename(alter = v_1,
+         geschlecht = v_2,
+         bildung = v_4, 
+         de_geboren = v_3, # Sind Sie in Deutschland geboren?
+         de_jahre = v_6, # Falls nicht in De geboren, seit wie vielen Jahren in De? (0 = nicht in De geb)
+         staatsang_eltern = v_7, # Leiblichen Eltern dt. Staatsbürgerschaft seit Geburt an?
+         staatsang_selbst = v_8, # 1 = Geburt, 2 = Einbürgerung, 3 = Nein
+         partei = v_32,
+         treatment = v_10,
+         av_wehr = v_12,     # Stimme Politik zu, der Ukraine zu helfen sich gegen russ. Invasion zur Wehr zu setzen
+         av_waffen = v_17,   # Stimme Politik zu, Waffen an die Ukraine zu liefern
+         av_leistung = v_22, # Zufrieden mit Politik-Leistung der Bundesregierung bzgl Ukraine-Krise.
+         av_energie = v_27,  # Stimme Politik zu, keine fossilen Brennstoffe aus Russland zu importieren
+         russland = v_37)
+
+View(raf.ss)
+```
+
+<br>
+
+## Ziel-Variablen bilden
+```{r remedy04}
+## Neues Subset ink. neuen Variablen
+raf.ss.c <- raf.ss %>% 
+  
+  # UVs und KVs
+  mutate(
+    treatment_d = factor(ifelse(treatment == 1, 1, 0)),   # 1 = ja, 0 = nein
+    mann = factor(ifelse(geschlecht == 1, 1, 0)), # 1= mann, 0 = frau
+    bildung_r = rec(bildung, rec = "
+                  1=0 [kein Schulabschluss]; 
+                  2=1 [Hauptschulabschluss]; 
+                  3=2 [Realschulabschluss]; 
+                  4=4 [(Fach-)Abitur]; 
+                  5=3 [Ausbildung];
+                  6=5 [Bachelorabschluss];
+                  7=6 [Masterabschluss];
+                  8=7 [Promotion];
+                  else=NA [missing]"),
+    de_geboren_d = factor(ifelse(de_geboren == 1, 1, 0)), # 1 = in de geboren, 0 = nicht in de geboren
+    de_staatsang = rec(staatsang_selbst, rec = "
+                  1=2 [ja, gebürtig]; 
+                  2=1 [ja, eingebürgert]; 
+                  3=0 [nicht deutsch]"), # 0 = nicht deutsch, 1 = eingebürgert, 2 = gebürtig
+    gebuertige_de_staatsang_eltern = rec(staatsang_eltern, rec = "
+                  1=2 [Beide Eltern]; 
+                  2,3=1 [Einer der zwei Eltern];
+                  4=0 [Keiner]"),    # 0 = keiner, 1 = einer der zwei, 2 = beide
+    bio_deutsch = factor(ifelse(de_geboren == 1 & staatsang_selbst == 1 & staatsang_eltern == 1, 1, 0)),  # 1 = ohne jeglichen migrantischen Hintergrund, 0 = mit migr. Hintergrund. Dummy-Wert = 1 wenn diese Bedingungen erfüllt sind: V3 = 1 (in de geboren) & V8 = 1 (deutsch seit geburt) & V7 = 1 (beide eltern deutsch)
+    migration = factor(ifelse(bio_deutsch == 0, 1, 0)), # umgedrehte Version der bio_deutsch dummy Vbl, d.h. 1 = migrationshintergrund vs 0 = bio deutsch
+    ampel = factor(ifelse(partei == 1 | partei == 3 | partei == 4, 1, 0)), # 1= ampel, 0 = rest
+    russland_d = factor(ifelse(russland == 1, 1, 0)) # 1 = ja Russlandbeziehung, 0 = keine Russ.bez
+    ) %>%
+  
+  # AVs
+  mutate(
+        av_leistung = rec(av_leistung, rec = "
+                          1=0;
+                          2=1;
+                          3=2;
+                          4=3;
+                          5=4;
+                          6=5"),
+        av_wehr = rec(av_wehr, rec = "
+                          1=0;
+                          2=1;
+                          3=2;
+                          4=3;
+                          5=4;
+                          6=5"),
+        av_waffen = rec(av_waffen, rec = "
+                          1=0;
+                          2=1;
+                          3=2;
+                          4=3;
+                          5=4;
+                          6=5"),
+        av_energie = rec(av_energie, rec = "
+                          1=0;
+                          2=1;
+                          3=2;
+                          4=3;
+                          5=4;
+                          6=5")
+  )
+
+```
+
+<br>
+
+## Cronbach's alpha
+```{r remedy05}
+# Cronbach's alpha für die 4 raf-av items
+library(ltm)
+alpha <- cronbach.alpha(raf.ss.c[,c("av_leistung", "av_wehr", "av_waffen", "av_energie")])
+# ,standardized = TRUE, CI = TRUE) 
+alpha
+```
+Wert von 0,85 ist ziemlich gut, die 4 items würden zusammen ein konsistentes Konstrukt bilden
+
+
+
+**Korrelationsmatrix**
+```{r remedy06}
+cor(raf.ss.c[,c("av_leistung", "av_wehr", "av_waffen", "av_energie")]) # Korrelationsmatrix
+```
+
+
+<br>
+
+## Skala für neue AV "Zustimmung mit Außenpolitik der Ampelregierung bzgl Ukraine-Konflikt"
+
+
+**Skala aus den 4 einzelnen items bilden**
+```{r remedy07}
+raf.ss.skala <- raf.ss.c %>% 
+  mutate(
+    # Als Durchschnittswerte: Skala von 0-5
+    av_skala_mean = rowMeans(subset(., select = c("av_leistung", "av_wehr", "av_waffen", "av_energie")), na.rm = TRUE),
+    # Als Summen-score: Skala von 0-20
+    av_skala_sum = rowSums(subset(., select = c("av_leistung", "av_wehr", "av_waffen", "av_energie")), na.rm = TRUE)
+  )
+
+View(raf.ss.skala)
+```
+
+
+
+## Endgültiger Datensatz
+
+**Inspizieren**
+```{r remedy08}
+# Variablenreihenfolge                  
+col_order <- c("treatment", "treatment_d", "av_skala_mean", "av_skala_sum", "av_leistung", "av_wehr", "av_waffen", "av_energie", "alter", "geschlecht", "mann", "bildung", "bildung_r", "de_geboren", "de_geboren_d", "de_jahre", "staatsang_selbst", "de_staatsang", "staatsang_eltern", "gebuertige_de_staatsang_eltern", "bio_deutsch", "migration", "partei", "ampel", "russland", "russland_d")
+raf.ss.skala <- raf.ss.skala[, col_order]
+
+View(raf.ss.skala)
+
+# RDatensatz speichern
+save(raf.ss.skala, file = "raf_lena.Rdata")
+# load(file = "raf_lena.Rdata")
+
+# Als Excel
+# library(writexl)
+# write_xlsx(
+#   raf.ss.skala,"pfad.xlsx")
+
+```
+
+
+
+
+<br>
+<br>
+<br>
+
+# Analyse
+
+<br>
+
+## Deskriptive Statistik
+
+<br>
+
+### Häufigkeitsverteilungen bzw Durchschnittswerte
+
+#### Gesamte Stichprobe
+```{r remedy10, results='asis'}
+# Treatment
+raf.ss.skala %>%
+  group_by(treatment_d) %>%
+  summarise(
+    n = n()
+    # ,mean = mean(ftherapie_haeufigkeit_prof_behandlung)
+    # ,se = sd(ftherapie_haeufigkeit_prof_behandlung) / sqrt(length(ftherapie_haeufigkeit_prof_behandlung))
+    ) %>%
+  mutate(freq = n / sum(n)) %>%
+  kbl() %>%
+  kable_classic()
+
+# Geschlecht
+raf.ss.skala %>%
+  group_by(mann) %>%
+  summarise(
+    n = n()
+    # ,mean = mean(ftherapie_haeufigkeit_prof_behandlung)
+    # ,se = sd(ftherapie_haeufigkeit_prof_behandlung) / sqrt(length(ftherapie_haeufigkeit_prof_behandlung))
+    ) %>%
+  mutate(freq = n / sum(n)) %>%
+  kbl() %>%
+  kable_classic()
+
+# Migration
+raf.ss.skala %>%
+  group_by(migration) %>%
+  summarise(
+    n = n()
+    ) %>%
+  mutate(freq = n / sum(n)) %>%
+  kbl() %>%
+  kable_classic()
+
+# Beziehungen zu Russland
+summary(raf.ss.skala$russland_d == 1) # nur 9 haben Bindungen zu Russland
+
+# Neigung zu einer der Ampel-Parteien
+raf.ss.skala %>%
+  group_by(ampel) %>%
+  summarise(
+    n = n()
+    ) %>%
+  mutate(freq = n / sum(n)) %>%
+  kbl() %>%
+  kable_classic()
+
+library(cleaner)
+
+# Parteien
+
+# freq(raf.ss.skala$partei) 
+
+raf.ss.skala %>%
+  group_by(partei) %>%
+  summarise(
+    n = n()
+    ) %>%
+  mutate(freq = n / sum(n)) %>%
+  kbl() %>%
+  kable_classic()
+
+# # Absolute und relative Häufigkeiten der Antworten: 
+# # z.B. Kategorie 8 wurde am häufigsten angekreuzt = Diejenigen, die keine Neigung 
+# # zu irgendeine Partei haben, machen mit 55 Leuten ca. 27,92% des Samples aus....; 
+# # Dann kommt Kategorie 3 (Grünen/Bündnis 90) an zweiter Stelle, die mit 37 
+# # Leuten ca 18,78% des Samples ausmachen.....USW
+
+
+
+# Durchschnittsalter
+mean(raf.ss.skala$alter) # ca. 24 Jahre alt durchschnittlich
+sd(raf.ss.skala$alter)   # mit einer Standardabweichung von ca. 6,5 Jahren +/- um 24 Jahre herum
+
+
+
+# Herkunft der Eltern
+raf.ss.skala %>%
+  group_by(gebuertige_de_staatsang_eltern) %>%
+  summarise(
+    n = n()
+    ) %>%
+  mutate(freq = n / sum(n)) %>%
+  kbl() %>%
+  kable_classic()
+
+# Bei 116 Leuten sind beide 
+# Eltern gebürtige Deutsche, bei 40 ist mindestens einer der zwei Eltern gebürtig 
+# deutsch, bei 41 waren keiner der Eltern gebürtig deutsch (ob sie sich in 
+# der Zwischenzeit aber eingebürgert haben lassen wissen wir ned)
+
+
+# Status de.Staatsangehörigkeit
+# freq(raf.ss.skala$de_staatsang) 
+
+raf.ss.skala %>%
+  group_by(de_staatsang) %>%
+  summarise(
+    n = n()
+    ) %>%
+  mutate(freq = n / sum(n)) %>%
+  kbl() %>%
+  kable_classic()
+
+# 5 Leute haben nicht die dt. Staatsang, 15 wurden eingebürgert, 177 sind gebürtig deutsch
+
+
+
+# Bildung
+# freq(raf.ss.skala$bildung_r) 
+
+raf.ss.skala %>%
+  group_by(bildung_r) %>%
+  summarise(
+    n = n()
+    ) %>%
+  mutate(freq = n / sum(n)) %>%
+  kbl() %>%
+  kable_classic()
+
+# Eine Person hat keinen Abschluss (=0), eine hat 
+# einen Doktortitel, Mehrheit mit 150 (also 76%) haben ein (Fach)Abitur. 
+# Ansonsten einfach nach dieser Codierung hier schauen: 
+                  # 0 [kein Schulabschluss]; 
+                  # 1 [Hauptschulabschluss]; 
+                  # 2 [Realschulabschluss]; 
+                  # 3 [Ausbildung];
+                  # 4 [(Fach-)Abitur]; 
+                  # 5 [Bachelorabschluss];
+                  # 6 [Masterabschluss];
+                  # 7 [Promotion];
+
+
+```
+
+<br>
+
+#### Durchschnittswerte für AV-Skala (aus den 4 items gebildet)
+```{r remedy11}
+# AV Skala Mean-Score 
+mean(raf.ss.skala$av_skala_mean) # Durchschnittlich 2,6 Skalenpunkte (auf einer 0-5 Skala)
+sd(raf.ss.skala$av_skala_mean)   # Mit Std.abweichung von 1,35 Skalenpunkte +/- um den Schätzwert 2,6 herum
+
+
+# AV Skala Summen-Score 
+mean(raf.ss.skala$av_skala_sum)  # Durchschnittlich 10,36 Skalenpunkte (auf einer 0-20 Skala)
+sd(raf.ss.skala$av_skala_sum)    # Mit Std.abweichung von 5,4 Skalenpunkte +/- um den Schätzwert 10,36 herum
+```
+
+<br>
+
+#### Durchschnittswerte für die 4 einzelnen AV items
+```{r remedy12}
+# AV leistung
+mean(raf.ss.skala$av_leistung) 
+sd(raf.ss.skala$av_leistung)
+
+# AV wehr
+mean(raf.ss.skala$av_wehr)
+sd(raf.ss.skala$av_wehr)
+
+# AV waffen
+mean(raf.ss.skala$av_waffen)
+sd(raf.ss.skala$av_waffen)
+
+# AV energie
+mean(raf.ss.skala$av_energie)
+sd(raf.ss.skala$av_energie)
+```
+
+<br>
+
+### Gruppierte Werte (Code kann angepasst werden um verschiedene Werte anzuschauen)
+
+<br>
+
+#### Nur gruppiert nach Migration
+
+```{r remedy13}
+#### Migration vs Bio_Deutsch
+# Durchschnittswerte zu Frage v_12 für die zwei Gruppen bio_deutsch = 1 vs bio_deutsch = 0 (aka migrant)
+raf.ss.skala %>%
+  group_by(migration) %>%
+  summarise(
+    n = n(),
+    # av_skala_mean_m = mean(av_skala_mean),
+    # av_skala_mean_se = sd(av_skala_mean) / sqrt(length(av_skala_mean)),
+    av_skala_sum_m = mean(av_skala_sum),
+    av_skala_sum_se = sd(av_skala_sum) / sqrt(length(av_skala_sum))
+    ) %>% 
+    mutate(freq = n / sum(n)) %>%
+    kbl() %>%
+    kable_classic()
+```
+
+<br>
+
+#### Nur gruppiert nach Treatment
+
+```{r remedy14}
+#### Migration vs Bio_Deutsch
+# Durchschnittswerte zu Frage v_12 für die zwei Gruppen bio_deutsch = 1 vs bio_deutsch = 0 (aka migrant)
+raf.ss.skala %>%
+  group_by(treatment_d) %>%
+  summarise(
+    n = n(),
+    # av_skala_mean_m = mean(av_skala_mean),
+    # av_skala_mean_se = sd(av_skala_mean) / sqrt(length(av_skala_mean)),
+    av_skala_sum_m = mean(av_skala_sum),
+    av_skala_sum_se = sd(av_skala_sum) / sqrt(length(av_skala_sum))
+    ) %>% 
+    mutate(freq = n / sum(n)) %>%
+    kbl() %>%
+    kable_classic()
+
+```
+
+
+<br>
+
+#### Nur gruppiert nach Geschlecht
+
+```{r remedy15}
+#### Migration vs Bio_Deutsch
+# Durchschnittswerte zu Frage v_12 für die zwei Gruppen bio_deutsch = 1 vs bio_deutsch = 0 (aka migrant)
+raf.ss.skala %>%
+  group_by(mann) %>%
+  summarise(
+    n = n(),
+    # av_skala_mean_m = mean(av_skala_mean),
+    # av_skala_mean_se = sd(av_skala_mean) / sqrt(length(av_skala_mean)),
+    av_skala_sum_m = mean(av_skala_sum),
+    av_skala_sum_se = sd(av_skala_sum) / sqrt(length(av_skala_sum))
+    ) %>% 
+    mutate(freq = n / sum(n)) %>%
+    kbl() %>%
+    kable_classic()
+
+```
+
+
+<br>
+
+#### Treatment & Migration
+
+**Gruppiert nach Treatment & Migration (N=197)**
+```{r}
+
+raf.ss.skala %>%
+  group_by(treatment_d,migration) %>%
+  summarise(
+    n = n(),
+    # av_skala_mean_m = mean(av_skala_mean),
+    # av_skala_mean_se = sd(av_skala_mean) / sqrt(length(av_skala_mean)),
+    av_skala_sum_m = mean(av_skala_sum),
+    av_skala_sum_se = sd(av_skala_sum) / sqrt(length(av_skala_sum))
+    ) %>% 
+    mutate(freq = n / sum(n)) %>%
+    kbl() %>%
+    kable_classic()
+
+```
+
+<br>
+
+#### Treatment & Migration & Geschlecht
+
+**Mit Treatment (N=88), gruppiert nach Migrationshintergrund und Geschlecht**
+
+```{r remedy16}
+#Hier werden nur diejenigen angeschaut, die das Video angeschaut haben, d.h. treatment = 1 (N=88)
+raf.ss.skala %>% 
+  # Datensatz nach Beobachtungen filtern, die bei der Vbl "treatment" den Wert 1 haben (d.h. geprimed)
+  filter(
+    treatment_d == 1 
+  ) %>% 
+  # gefilterter Datensatz nochmal gruppieren nach Migration und Geschlecht
+  group_by(
+    migration, mann  # , bildung_r evtl auch
+  ) %>% 
+  # Für die Untergruppen nochmal Durchschnittswerte der Vbl "av_skala_sum" sowie "av_skala_means" sowie der dazugehörigen Standardfehler. Diese Werte dann als neue Variablen im neuen Datensatz speichern
+  summarise(
+    n = n(),
+    av_skala_sum_m = mean(av_skala_sum),
+    av_skala_sum_se = sd(av_skala_sum) / sqrt(length(av_skala_sum))
+  ) %>% 
+    mutate(freq = n / sum(n)) %>%
+    kbl() %>%
+    kable_classic()
+
+```
+
+
+**Ohne Treatment (N=109), gruppiert nach Migrationshintergrund und Geschlecht**
+```{r remedy17}
+#Hier werden nur diejenigen angeschaut, die das Video NICHT angeschaut haben, d.h. treatment = 0 (N=109)
+raf.ss.skala %>% 
+  # Datensatz nach Beobachtungen filtern, die bei der Vbl "treatment" den Wert 1 haben (d.h. geprimed)
+  filter(
+    treatment_d == 0 
+  ) %>% 
+  # gefilterter Datensatz nochmal gruppieren nach Migration und Geschlecht
+  group_by(
+    migration, mann  # , bildung_r evtl auch
+  ) %>% 
+  # Für die Untergruppen nochmal Durchschnittswerte der Vbl "av_skala_sum" sowie "av_skala_means" sowie der dazugehörigen Standardfehler. Diese Werte dann als neue Variablen im neuen Datensatz speichern
+  summarise(
+    n = n(),
+    # av_skala_mean_m = mean(av_skala_mean),
+    # av_skala_mean_se = sd(av_skala_mean) / sqrt(length(av_skala_mean)),
+    av_skala_sum_m = mean(av_skala_sum),
+    av_skala_sum_se = sd(av_skala_sum) / sqrt(length(av_skala_sum))
+  ) %>% 
+    mutate(freq = n / sum(n)) %>%
+    kbl() %>%
+    kable_classic()
+```
+
+<br>
+<br>
+<br>
+
+## Hypothesen
+
+**Abhängige Variable = Zustimmung mit Ampel-Politik im Bezug auf Ukraine (0-20 sklaliert)**
+
+**Unabhängige Variable 1 = Experiment (dummy treatment = 1, kein treatment = 0)**
+**Unabhängige Variable 2 = Migration (dummy migrantischer Hintergrund = 1, bio-deutsch = 0)**
+**Unabhängige Variable 3 = Experiment x Migration**
+
+**Kontrollvariablen: Ampelpartei-Wähler (1/0), Bildung (0-7), Männlich (1/0), Alter (kontinuierlich), Russlandbeziehungen (1/0)**
+
+<br>
+<br>
+
+### Alte Modelle mit 4 items als AVs 
+
+Diese 4 Modelle mit als Zielvariable die ursprünglichen 4 items sind nun irrelevant
+```{r Modelle mit UV Experiment, results='asis'}
+# m1: AV1
+model_1 <- lm(av_wehr ~ 
+               treatment_d, 
+             data = raf.ss.skala) 
+summ(model_1) 
+
+# m2: AV2
+model_2 <- lm(av_waffen ~ 
+               treatment_d, 
+             data = raf.ss.skala) 
+summ(model_2) 
+
+# m3: AV3
+model_3 <- lm(av_leistung ~ 
+               treatment_d, 
+             data = raf.ss.skala)
+summ(model_3) 
+
+# m4: AV4
+model_4 <- lm(av_energie ~ 
+               treatment_d, 
+             data = raf.ss.skala)
+summ(model_4) 
+```
+
+
+### Hypothese 1: UV treatment --> AV = NICHT BESTÄTIGT
+
+<br>
+
+
+<br>
+
+Mean-Score AV 
+```{r remedy20, results='asis'}
+# m5: AV-Skala-mean
+model_5 <- lm(av_skala_mean ~ 
+               treatment_d, 
+             data = raf.ss.skala)
+summ(model_5) 
+```
+
+<br>
+
+Summen-Score AV
+```{r remedy21, results='asis'}
+# m6: AV-Skala-sum mit UV "treatment"
+model_6 <- lm(av_skala_sum ~ 
+               treatment_d, 
+             data = raf.ss.skala)
+summ(model_6) 
+
+
+### Multivariate Modelle mit AV-Skala-sum
+# m6a
+model_6a <- lm(av_skala_sum ~ 
+               treatment_d + migration, 
+             data = raf.ss.skala)
+summ(model_6a) 
+
+# m6b
+model_6b <- lm(av_skala_sum ~ 
+               treatment_d + migration + ampel, 
+             data = raf.ss.skala)
+summ(model_6b) 
+
+# m6c
+model_6c <- lm(av_skala_sum ~ 
+               treatment_d + migration + ampel + bildung_r, 
+             data = raf.ss.skala)
+summ(model_6c) 
+
+# m6d
+model_6d <- lm(av_skala_sum ~ 
+               treatment_d + migration + ampel + bildung_r + mann, 
+             data = raf.ss.skala)
+summ(model_6d) 
+
+# m6e
+model_6e <- lm(av_skala_sum ~ 
+               treatment_d + migration + ampel + bildung_r + mann + alter, 
+             data = raf.ss.skala)
+summ(model_6e) 
+
+# m6f
+model_6f <- lm(av_skala_sum ~ 
+               treatment_d + migration + ampel + bildung_r + mann + alter + russland_d, 
+             data = raf.ss.skala)
+summ(model_6f) 
+
+```
+
+<br>
+<br>
+
+### Hypothese 3: UV migration  --> AV = BESTÄTIGT
+
+- UV = Migration (1=migrant, 0=deutsch)
+- AV = Zustimmung mit Ampel-Politik im Bezug auf Ukrainekonflikt (0-20)
+
+
+
+### Hypothese 2: (Interaktion bzw Moderation) UV migration * UV treatment --> AV = NICHT BESTÄTIGT
+
+- UV (Interaktion) = Migration (1=migrant, 0=deutsch) * treatment_d (1=geprimed, 0=n. geprimed)
+- AV = Zustimmung mit Ampel-Politik im Bezug auf Ukrainekonflikt
+- KV = wie bei H1
+
+
+```{r sequentieller Aufbau H2, results='asis'}
+
+# m1
+mig_treatment_1 <- lm(av_skala_sum~ 
+               treatment_d + migration + migration*treatment_d, 
+             data = raf.ss.skala)
+summ(mig_treatment_1)
+
+# m2
+mig_treatment_2 <- lm(av_skala_sum~ 
+               treatment_d + migration + migration*treatment_d + ampel, 
+             data = raf.ss.skala)
+summ(mig_treatment_2) 
+
+
+# m3
+mig_treatment_3 <- lm(av_skala_sum~ 
+               treatment_d + migration + migration*treatment_d + ampel + bildung_r, 
+             data = raf.ss.skala)
+summ(mig_treatment_3) 
+
+
+# m4
+mig_treatment_4 <- lm(av_skala_sum~ 
+               treatment_d + migration + migration*treatment_d + ampel + bildung_r + mann, 
+             data = raf.ss.skala)
+summ(mig_treatment_3) 
+
+# m5
+mig_treatment_5 <- lm(av_skala_sum~ 
+               treatment_d + migration + migration*treatment_d + ampel + bildung_r + mann + alter,
+             data = raf.ss.skala)
+summ(mig_treatment_5)
+
+# m_alle
+mig_treatment_alle <- lm(av_skala_sum~ 
+               treatment_d + migration + migration*treatment_d + ampel + bildung_r + mann + alter + russland_d, data = raf.ss.skala)
+summ(mig_treatment_alle) 
+```
+
+
+<br>
+<br>
+
+## Zusammenfassung
+
+```{r}
+stargazer(mig_treatment_alle, type = "text")
+```
+
+<br>
+<br>
+
+## Regressionstabelle
+
+```{r , results='asis'}
+# screenreg(list(model_6, model_6a, model_6b, model_6c, model_6d, model_6e, model_6f),
+#         custom.model.names = c("Model 1","Model 2","Model 3","Model 4","Model 5","Model 6","Model 7"),
+#         custom.coef.names = c("(Interzept)","Priming","Migrationshintergrund","Ampelwähler","Bildung","Männlich","Alter","Russlandbeziehungen"),
+#         custom.gof.names = c("R^2",                    
+#                              "Adj. R^2",
+#                              "Fallzahl"),
+#         caption = "Abhängige Variable: Zustimmung mit Ampel-Politik bzgl. Ukraine-Konflikt (0-20)",
+#         caption.above = T,
+#         float.pos = "!h"
+#         )
+
+# htmlreg(list(model_6, model_6a, model_6b, model_6c, model_6d, model_6e, model_6f),
+#         single.row = TRUE,
+#         custom.model.names = c("Model 1","Model 2","Model 3","Model 4","Model 5","Model 6","Model 7"),
+#         custom.coef.names = c("(Interzept)", "Treatment", "Migrationshintergrund", "Ampelwähler", "Bildung", "Männlich", "Alter", "Russlandbeziehungen"), 
+#         custom.gof.names = c("R^2",                    
+#                              "Adj. R^2",
+#                              "Fallzahl"),
+#         caption = "Abhängige Variable: Zustimmung mit Ampel-Politik bzgl. Ukraine-Konflikt (0-20 skaliert)",
+#         caption.above = T)
+#         # ,file="Regression_RAF.html")
+
+```
+
+<br>
+
+
+```{r , results='asis'}
+# screenreg(list(model_6, model_6a, mig_treatment_1, mig_treatment_2, mig_treatment_3, mig_treatment_4, mig_treatment_5, mig_treatment_alle),
+#         custom.model.names = c("Model 1","Model 2","Model 3","Model 4","Model 5","Model 6"),
+#         custom.coef.names = c("(Interzept)", "Priming", "Migrationshintergrund","Priming x Migrationshintergrund", "Ampelwähler", "Bildung", "Männlich", "Alter", "Russlandbeziehungen"),
+#         custom.gof.names = c("R^2",                    
+#                              "Adj. R^2",
+#                              "Fallzahl"),
+#         caption = "Abhängige Variable: Zustimmung mit Ampel-Politik bzgl. Ukraine-Konflikt (0-20)",
+#         caption.above = T,
+#         float.pos = "!h"
+#         )
+
+htmlreg(list(model_6, model_6a, mig_treatment_1, mig_treatment_2, mig_treatment_3, mig_treatment_4, mig_treatment_5, mig_treatment_alle),
+        single.row = TRUE,
+        custom.model.names = c("Model 1","Model 2","Model 3","Model 4","Model 5","Model 6", "Model 7", "Model 8"),
+        custom.coef.names = c("(Interzept)", "Treatment", "Migrationshintergrund","Treatment x Migrationshintergrund", "Ampelwähler", "Bildung", "Männlich", "Alter", "Russlandbeziehungen"), 
+        custom.gof.names = c("R^2",                    
+                             "Adj. R^2",
+                             "Fallzahl"),
+        caption = "Abhängige Variable: Zustimmung mit Ampel-Politik bzgl. Ukraine-Konflikt (0-20 skaliert)",
+        caption.above = T)
+        # , file="raf_regressionstabelle.html")
+
+```
+
+```{r}
+# Model 1
+summ(model_6)
+# Model 2
+summ(model_6a)
+# Model 3
+summ(mig_treatment_1)
+# Model 4
+summ(mig_treatment_2) 
+# Model 5
+summ(mig_treatment_3)
+# Model 6
+summ(mig_treatment_4)
+# Model 7
+summ(mig_treatment_5)
+# Model 8
+summ(mig_treatment_alle)
+```
+
+
+<br>
+<br>
+
+## Regressionsdiagnostik
+
+**Überprüfung der Gauss-Markov-Theorem Annahmen (für best-linear-unbiased-estimate = unverzerrt, effizient, konsistent)**
+
+**ZITIEREN: Springer Fachmedien Wiesbaden GmbH, ein Teil von Springer Nature 2018; D. Urban und J. Mayerl, Angewandte Regressionsanalyse: Theorie, Technik und Praxis, Studienskripten zur Soziologie,https://doi.org/10.1007/978-3-658-01915-0_4, Seite 169-299)**
+
+<br>
+
+### OLS Annahme 1 (A1) 
+**= Homoskedastizität = Varianz von Residuen bzw Schätzwerte weist bei jedem Beobachtungswert von X den gleichen Wert auf, und ist damit konstant.**  
+
+```{r}
+# Neuer Dataframe abspeichern mit Residuen als Variablen
+resid <- data.frame(
+  Residuen = mig_treatment_alle$residuals, # Residuen
+  Residuen.std = scale(mig_treatment_alle$residuals), # std. Residuen
+  Y.std = scale(mig_treatment_alle$fitted.values) # std. Schätzwerte
+  # treatement = raf.ss.skala %>%
+  #   filter(!is.na(treatment_d) & !is.na(migration) & !is.na(ampel) & !is.na(bildung_r) & !is.na(mann) & !is.na(alter) & !is.na(russland_d)) %>%
+  #   pull(treatment_d)
+  #   migration = raf.ss.skala %>%
+  #   pull(migration) %>% 
+  #   pull(bildung_r) %>% 
+  #   pull(mann) %>% 
+  #   pull(alter) %>% 
+  #   pull(russland_d)
+  )
+```
+
+```{r}
+# Plot std. Residuen vs std. Schätzwerte
+plot_a1 <-
+  ggplot(resid, aes(x = Y.std , y = Residuen.std)) + 
+  geom_boxplot(aes(group = Y.std), outlier.shape = NA) +
+  geom_jitter(alpha = .35, width = 0.15, height = 0) + # Punktewolke statt Linie bei exaktem x-Wert
+  geom_hline(yintercept = 0, colour = "red") + theme_minimal() # Augenleitung bei Y=0 (Regressionsgerade)
+
+plot_a1
+```
+
+**Visuelle Überprüfung: keine systematisch relevanten Varianzinhomogenität,jedoch leichte Gruppenbildung unter den Residuenwerten (die aber evtl. auch nur Ausreißer-Dynamiken entsprechen). Zur Sicherheit wird daher ein formeller Levene-Test zur Identifizierung von Varianzhomogenität zwischen den Residuengruppen durchgeführt. Es werden die folgenden Wertegruppen gebildet: Standardisierte Schätzwerte (Y.std) von -4 bis -2 werden der Gruppe 1 zugewiesen, von -2 bis -1 der Gruppe 2, von -1 bis 0 der Gruppe 3 und Werte von 0 bis 2 der Gruppe 4.**
+
+```{r levene}
+# Altersgruppen faktorisieren
+resid <- resid %>% 
+  mutate(Y.std.fac = ifelse(is.na(Y.std), NA, 1)) %>%
+  mutate(Y.std.fac = ifelse(Y.std > -2, 2, Y.std.fac),
+         Y.std.fac = ifelse(Y.std > -1, 3, Y.std.fac),
+         Y.std.fac = ifelse(Y.std > 0, 4, Y.std.fac))
+
+# library(car) # Car-Paket kommt mit leveneTest-Funktion
+leveneTest(resid$Residuen, resid$Y.std.fac)
+```
+**Der Levene-Test ist nicht signifikant (p-value = 0.56). Es bestehen also keine signifikante unterschiedliche Varianzen  zwischen den gebildeten Wertegruppen. Annahme 1 des GMT also erfüllt.**
+
+<br>
+
+### OLS Annahme 2 (A2) 
+**= Der Erwartungswert der Residuen ist für jeden X-Wert = 0**
+
+**Nicht überprüfbar.**
+
+<br>
+
+### OLS Annahme 3 (A3) 
+**= Die Residuen-Werte sind unabhängig von X-Wertekombinationen (keine Kovarianz)**
+
+**Visuelle Überprüfung: keine systematische Zu- und Abnahmen der Residuenwerteverteilung.**
+
+<br>
+
+### OLS Annahme 4 (A4) 
+**= Residuen-Werte sind untereinander unkorreliert (aka keine Autokorrelation)**
+
+**Überprüfung auf Autokorrelation erster Ordnung mit Durbin-Watson-Test.**
+
+```{r}
+durbinWatsonTest(mig_treatment_alle)
+```
+**Die Test-Statistik beträgt 2,06 mit einem p-Wert von 0.85, der Durbin-Watson-Test ist somit nicht-signifikant. Die Nullhypothese, dass keine Autokorrelation erster Ordnung in der Population besteht, wird weiterhin angenommen.**
+
+<br>
+
+### Addendum
+
+#### Addendum 1: Annahme 5 (nicht Teil des GMT) 
+**= Residuen sind für alle X-Wertekombinationen normalverteilt.**
+
+**Da die Überprüfung aller einzelnen Residuenverteilungen pro X-Wertekombination nicht praktikabel ist, wird eine Annäherung versucht mit einem Test auf Normalverteilung der Gesamtheit aller Residuen.**
+
+```{r 3b2}
+library(psych)
+# A5:
+describe(resid$Residuen)
+# Skew = -0,32; Kurtosis = -0,55
+```
+**Die Werte für Schiefe (|(-0,32)| < 1) und Kurtosis |(-0,55)| < 1) indizieren Normalität in der Wertverteilung und bestätigen, dass die A5 nicht verletzt wurde.**
+
+<br>
+
+#### Addendum 2: Keine Multikollinearität 
+**= Alle unabhängigen Variablen im Model sind unabhängig voneinander**
+
+```{r A4b}
+library(performance) # MK-Analysen
+check_collinearity(model_6f)
+```
+
+**Varianz-Inflations-Faktoren-Werte für alle unabhängigen Variablen im Modell betragen zwischen 1,03 und 1,12. Es besteht somit keine Multikollinearität unter den unabhängigen Variablen.** 
+
+<br>
+<br>
+
+#### Addendum 3: Linearität 
+
+**Plot Std. Redisuen vs std. Schätzwerte mit Loess-Linie.**
+
+```{r A4a}
+# Plot: Std. Residuen vs. Std. Ŷ
+cowplot::plot_grid(
+  ggplot(resid, aes(x = Y.std, y = Residuen.std)) +
+    geom_point() + geom_hline(yintercept = 0, colour = "red") +
+    geom_smooth(method = "loess") +
+    labs(x = "Std. geschätzte Werte", y = "Std. Residuen") + theme_minimal(),
+# Selber Plot ohne Outlier für bessere Betrachtung
+  ggplot(resid, aes(x = Y.std, y = Residuen.std)) +
+    geom_point() + geom_hline(yintercept = 0, colour = "red") +
+    geom_smooth(method = "loess") +
+    ylim(NA, 7.5) + 
+    labs(x = "Std. geschätzte Werte", y = "Std. Residuen (limit)") + theme_minimal()
+)
+```
+**Verstoß gegen Linearitätsannahme, evtl. Transformation der Daten nötig, um Gebrauch von instrinsischer Linearität zu machen.**
+
+ 
